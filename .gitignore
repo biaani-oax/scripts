@@ -1,4 +1,7 @@
 # Resultados generados
+*_salida*.svg
+*_salida*.png
+*.svg.tmp
 output/
 salida/
 __pycache__/
@@ -20,6 +23,9 @@ openscad/prueba_*/
 # Cosas locales de esta PC
 openscad/llaveros.cmd
 openscad/nombres_en_icono/
+inkscape/esferas_navidenias/
+inkscape/encaje-nombres/
+inkscape/prueba_*/
 
 # Sistema
 .DS_Store

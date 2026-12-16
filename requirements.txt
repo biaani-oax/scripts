@@ -1,7 +1,11 @@
 # Dependencias de Python de todos los scripts del repo.
-# Hoy ninguno necesita paquetes externos (solo la biblioteca estándar, Python 3.8+),
-# pero  pip install -r requirements.txt  funciona igual en Windows, macOS y Linux.
+# pip install -r requirements.txt  funciona igual en Windows, macOS y Linux.
 # Si un script nuevo necesita algo, agrégalo aquí con un comentario de quién lo usa.
 #
 # Programas que no se instalan con pip:
 #   openscad/  -> OpenSCAD   (verifica con: python openscad/check_openscad.py)
+#   inkscape/  -> Inkscape   (verifica con: python inkscape/check_inkscape.py)
+
+# inkscape/navidad/esferas (encaje_nombres.py, encaje_tableros.py)
+numpy>=1.24
+Pillow>=10.0

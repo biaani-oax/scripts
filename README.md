@@ -15,6 +15,7 @@ En macOS/Linux usa `python3` / `pip3` si `python` / `pip` no existen.
 | Carpeta | Qué hay | Necesita |
 |---|---|---|
 | [openscad/keychains/names-and-icons](openscad/keychains/names-and-icons) | Llaveros con nombre y figura, `.3mf` listo para Bambu Studio | OpenSCAD: `python openscad/check_openscad.py` |
+| [inkscape/navidad/esferas](inkscape/navidad/esferas) | Nombres en esferas navideñas para corte láser (unión y acomodo en tableros de MDF, SVG para Falcon Design Studio) | Inkscape 1.2+ y la fuente Hello Autumn: `python inkscape/check_inkscape.py` |
 
 ## Convenciones
 
