@@ -1,0 +1,26 @@
+# Resultados generados
+output/
+salida/
+__pycache__/
+*.pyc
+.venv/
+
+# Fuentes: muchas son de uso personal; este repo es público. Cópialas a mano.
+*.otf
+*.ttf
+*.woff
+*.woff2
+
+# Datos personales / de alumnos: nunca se suben
+*.docx
+*.xlsx
+openscad/entregable_*/
+openscad/prueba_*/
+
+# Cosas locales de esta PC
+openscad/llaveros.cmd
+openscad/nombres_en_icono/
+
+# Sistema
+.DS_Store
+Thumbs.db

@@ -1,0 +1,2 @@
+# Un llavero por entrada: nombre:figura  (separados por comas o por líneas)
+Saavi:heart, Sofía:cat, Mateo:soccer_ball
