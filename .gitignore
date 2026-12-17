@@ -30,3 +30,7 @@ inkscape/prueba_*/
 # Sistema
 .DS_Store
 Thumbs.db
+
+# Copias rellenadas de configfiles (llevan contraseñas / claves WiFi)
+configfiles/**/*.local.txt
+configfiles/**/*_real.txt
