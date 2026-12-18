@@ -1,0 +1,5 @@
+# Un nombre por línea (o varios separados por coma). '#' = comentario.
+# "/" parte el nombre en dos líneas donde el producto lo permite: Luis/Octavio
+Ana
+Mateo, Sofía
+Luis/Octavio
