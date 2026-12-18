@@ -1,0 +1,92 @@
+# ~/.bash_mejoras — se carga desde ~/.bashrc
+# Mejoras de bash para sesiones interactivas (locales y por SSH)
+
+# Solo para shells interactivos
+[[ $- != *i* ]] && return
+
+# Evitar cargarlo dos veces en la misma shell
+[[ -n $__BASH_MEJORAS ]] && return
+__BASH_MEJORAS=1
+
+# ─────────────────────────── Historial ───────────────────────────
+HISTFILE=~/.bash_history
+HISTSIZE=100000                 # comandos en memoria
+HISTFILESIZE=200000             # comandos en el archivo
+HISTCONTROL=ignoreboth:erasedups   # sin duplicados ni comandos que empiezan con espacio
+HISTIGNORE="ls:ll:la:cd:pwd:exit:clear:history:bg:fg"
+HISTTIMEFORMAT="%F %T  "        # fecha y hora en `history`
+
+shopt -s histappend    # añadir al archivo, nunca sobrescribirlo
+shopt -s cmdhist       # comandos multilínea como una sola entrada
+shopt -s lithist       # ...conservando los saltos de línea
+shopt -s histverify    # !!, !$, etc. se muestran antes de ejecutarse
+shopt -s histreedit    # si falla una sustitución, deja editarla
+
+# Guardar cada comando en cuanto se ejecuta.
+# Así no se pierde nada si la conexión SSH se corta o cierras la terminal.
+__hist_guardar() { history -a; }
+
+# Opcional: compartir el historial al instante entre sesiones abiertas
+# (las flechas mostrarían también lo de otras terminales). Para activarlo,
+# cambia la función de arriba por esta:
+# __hist_guardar() { history -a; history -c; history -r; }
+
+[[ $PROMPT_COMMAND == *"history -a"* ]] || PROMPT_COMMAND="__hist_guardar${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+
+# ─────────────────────── Comodidades de la shell ───────────────────────
+shopt -s checkwinsize   # ajustar columnas/filas al redimensionar la ventana
+shopt -s globstar       # ** recorre subcarpetas:  ls **/*.log
+shopt -s autocd         # escribir solo el nombre de una carpeta entra en ella
+shopt -s cdspell        # corrige errores pequeños al escribir rutas con cd
+shopt -s dirspell 2>/dev/null
+shopt -s no_empty_cmd_completion   # Tab en línea vacía no lista miles de comandos
+
+# Autocompletado avanzado (apt, systemctl, git, docker…)
+if ! shopt -oq posix && [[ -z $BASH_COMPLETION_VERSINFO ]]; then
+  if [[ -f /usr/share/bash-completion/bash_completion ]]; then
+    . /usr/share/bash-completion/bash_completion
+  elif [[ -f /etc/bash_completion ]]; then
+    . /etc/bash_completion
+  fi
+fi
+
+# fzf: Ctrl+R con búsqueda difusa en el historial, Ctrl+T para archivos,
+# Alt+C para carpetas (solo si está instalado: sudo apt install fzf)
+if command -v fzf >/dev/null 2>&1; then
+  if fzf --bash >/dev/null 2>&1; then
+    eval "$(fzf --bash)"
+  elif [[ -f /usr/share/doc/fzf/examples/key-bindings.bash ]]; then
+    . /usr/share/doc/fzf/examples/key-bindings.bash
+    [[ -f /usr/share/doc/fzf/examples/completion.bash ]] && . /usr/share/doc/fzf/examples/completion.bash
+  fi
+fi
+
+# ─────────────────────────── Prompt ───────────────────────────
+# usuario@equipo:carpeta  — muestra el código de error si el último comando falló
+# y marca en rojo cuando eres root.
+__prompt() {
+  local ultimo=$?
+  local rojo='\[\e[31m\]' verde='\[\e[32m\]' azul='\[\e[34m\]' amar='\[\e[33m\]' fin='\[\e[0m\]'
+  local usuario=$verde
+  [[ $EUID -eq 0 ]] && usuario=$rojo
+  local error=""
+  [[ $ultimo -ne 0 ]] && error="${rojo}[${ultimo}]${fin} "
+  local ssh=""
+  [[ -n $SSH_CONNECTION ]] && ssh="${amar}(ssh)${fin} "
+  local rama
+  rama=$(git branch --show-current 2>/dev/null)
+  [[ -n $rama ]] && rama=" ${amar}(${rama})${fin}"
+  PS1="${error}${ssh}${usuario}\u@\h${fin}:${azul}\w${fin}${rama}\\$ "
+}
+PROMPT_COMMAND="__prompt; $PROMPT_COMMAND"
+
+# ─────────────────────────── Alias útiles ───────────────────────────
+alias ls='ls --color=auto'
+alias ll='ls -alFh'
+alias la='ls -A'
+alias grep='grep --color=auto'
+alias ..='cd ..'
+alias ...='cd ../..'
+alias h='history | grep'          # h docker  → busca "docker" en el historial
+alias puertos='ss -tulpn'
+alias espacio='df -h -x tmpfs -x devtmpfs'
