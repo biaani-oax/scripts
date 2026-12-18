@@ -90,3 +90,8 @@ alias ...='cd ../..'
 alias h='history | grep'          # h docker  → busca "docker" en el historial
 alias puertos='ss -tulpn'
 alias espacio='df -h -x tmpfs -x devtmpfs'
+
+# Ratón "pegado": si un programa (vim, htop, tmux, un SSH cortado) se cerró sin apagar
+# el reporte de ratón, al moverlo aparecen cosas como 35;42;51M en la línea de comandos.
+# raton-off lo apaga; si no basta, usa: reset
+alias raton-off="printf '\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1015l'"
