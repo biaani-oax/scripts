@@ -5,7 +5,9 @@
 # Programas que no se instalan con pip:
 #   openscad/  -> OpenSCAD   (verifica con: python openscad/check_openscad.py)
 #   inkscape/  -> Inkscape   (verifica con: python inkscape/check_inkscape.py)
+#   maker/mercaderia -> Inkscape y OpenSCAD (pruebas: python maker/mercaderia/pruebas.py)
 
 # inkscape/navidad/esferas (encaje_nombres.py, encaje_tableros.py)
+# maker/mercaderia (producto encaje; los demás productos no necesitan nada)
 numpy>=1.24
 Pillow>=10.0

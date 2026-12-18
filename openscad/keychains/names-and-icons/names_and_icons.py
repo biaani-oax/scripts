@@ -26,6 +26,9 @@ from xml.sax.saxutils import quoteattr
 
 ROOT = Path(__file__).resolve().parent
 FIGURES, LIB = ROOT / "figures", ROOT / "lib"
+# Perfiles de Bambu Studio que van dentro del .3mf. Otra carpeta: variable BAMBU_PERFILES
+PROFILES = Path(os.environ.get("BAMBU_PERFILES") or LIB)
+PROFILE_FILES = ("project_settings.json", "a1_mini.json")
 COLORS = {"black": "#000000", "white": "#FFFFFF", "red": "#C52C18", "green": "#18C241",
           "yellow": "#F4EE2A", "blue": "#0A2989", "pink": "#F55A74", "orange": "#FF6A13",
           "purple": "#5E43B7"}
@@ -133,9 +136,11 @@ def luminance(hexcolor):
 
 
 def project_settings(args, colors):
-    """Perfil de la impresora ajustado al número de filamentos."""
-    a1 = json.loads((LIB / "project_settings.json").read_text(encoding="utf-8"))   # 3 filamentos
-    mini = json.loads((LIB / "a1_mini.json").read_text(encoding="utf-8"))          # 1 filamento
+    """Perfil de la impresora ajustado al número de filamentos, o None si faltan los JSON."""
+    if missing_profiles():
+        return None
+    a1 = json.loads((PROFILES / "project_settings.json").read_text(encoding="utf-8"))   # 3 filamentos
+    mini = json.loads((PROFILES / "a1_mini.json").read_text(encoding="utf-8"))          # 1 filamento
     project = mini if args.a1_mini else a1
     n = len(colors)
     for key, one in mini.items():
@@ -152,6 +157,10 @@ def project_settings(args, colors):
     project["wipe_tower_x"] = ["8"]
     project["wipe_tower_y"] = [str(bed_size(args) - 45)]
     return project
+
+
+def missing_profiles():
+    return [f for f in PROFILE_FILES if not (PROFILES / f).is_file()]
 
 
 def bed_size(args):
@@ -221,8 +230,9 @@ def write_3mf(path, items, colors, args):
         z.writestr("3D/Objects/object_1.model",
                    head + "<resources>\n" + "".join(objects) + "</resources><build/></model>")
         z.writestr("Metadata/model_settings.config", config)
-        z.writestr("Metadata/project_settings.config",
-                   json.dumps(project_settings(args, colors), indent=4))
+        settings = project_settings(args, colors)
+        if settings is not None:            # sin perfiles: Bambu Studio lo abre como modelo
+            z.writestr("Metadata/project_settings.config", json.dumps(settings, indent=4))
 
 
 def pack(sizes, bed, tower):
@@ -559,6 +569,9 @@ def main(argv=None):
     if errors:
         fail(errors)
     find_openscad()
+    for f in missing_profiles():
+        print(f"WARNING: {PROFILES / f} is missing: the .3mf files will have no printer profile "
+              "(pick printer and filaments in Bambu Studio). See maker/mercaderia/comun/bambu.py")
 
     args.out = (args.out or Path.cwd() / "output").resolve()
     rng = random.Random(args.seed)
