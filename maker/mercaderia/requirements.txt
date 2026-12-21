@@ -1,0 +1,7 @@
+# maker/mercaderia: mismas dependencias que el resto del repo.
+#   pip install -r maker/mercaderia/requirements.txt
+# caja, termo, sublimacion y llaveros solo usan la biblioteca estándar de Python 3.9+.
+# encaje usa numpy y Pillow (vienen del archivo general).
+# Programas aparte: Inkscape 1.2+ (python inkscape/check_inkscape.py)
+#                   OpenSCAD     (python openscad/check_openscad.py)
+-r ../../requirements.txt
