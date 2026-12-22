@@ -2,7 +2,7 @@
 
 Outlines seen from above, for keychains where the word is the figure. All drawn from scratch for this repo.
 
-> The script does not read this folder yet. For now `names_as_figures.py` has `heart`, `star` and `letter` built in.
+The script finds every file here by itself: `python names_as_figures.py "Saavi:capybara"`. `heart`, `star` and `letter` are built into the script.
 
 ![figures](figures_preview.png)
 

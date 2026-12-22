@@ -4,7 +4,7 @@
 
 /* [Word and figure] */
 word = "SAAVI";
-figure = "heart";                  // [heart, star, letter]
+figure = "heart";                  // [heart, star, letter]  (las de figures/ se usan desde el .py)
 font = "URW Bookman:style=Demi";    // [URW Bookman:style=Demi, DejaVu Serif:style=Bold, DejaVu Sans:style=Bold, Ubuntu Sans:style=ExtraBold, Liberation Sans:style=Bold]
 // extra stroke thickness, in % of the letter size
 weight = 3;                        // [0:0.5:8]
@@ -58,13 +58,21 @@ module letter()     // la primera letra de la palabra
 module outline() scale(k) {
     if (figure == "star") star();
     else if (figure == "letter") letter();
-    else heart();
+    else if (figure == "heart") heart();
+    else library_figure();
 }
+
+// Figuras de figures/: el .scad que genera names_as_figures.py las conecta aquí
+module library_figure() heart();
+function library_ring() = [16.2, 19, 70];
 
 // dónde sale la argolla: [x, y, ángulo hacia afuera]
 function exit_point() =
     len(anchor) == 2 ? [anchor[0], anchor[1], 90] :
-    figure == "heart" ? [16.2 * k, 19 * k, 70] : [0, (figure == "star" ? 23 : 22) * k, 90];
+    figure == "heart" ? [16.2 * k, 19 * k, 70] :
+    figure == "star" ? [0, 23 * k, 90] :
+    figure == "letter" ? [0, 22 * k, 90] :
+    let (r = library_ring()) [r[0] * k, r[1] * k, r[2]];
 
 // ---------- Palabra vista de frente (x, z), z = 0 es la cara de arriba de la base ----------
 module profile() {

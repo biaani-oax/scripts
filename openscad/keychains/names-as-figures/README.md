@@ -17,7 +17,10 @@ Setup is the same as the rest of the repo: `pip install -r requirements.txt` and
 
 | I want... | Type |
 |---|---|
-| Another figure | `"Saavi:star, Mateo:letter"` (`heart`, `star`, `letter` = first letter of the word) |
+| Another figure | `"Saavi:capybara, Mateo:letter"` (`letter` = first letter of the word) |
+| To see all the figures | `--list-figures`, or the picture in [figures/](figures/README.md) |
+| A surprise | `--random-figures` |
+| Many keychains in one print | `"Saavi:paw, Mateo:ghost" --one-plate` |
 | The chain already attached | `--chain 40` (mm, rounded to whole links) |
 | No ring | `--no-ring` |
 | A bigger one, for long names | `--size 60` |

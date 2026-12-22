@@ -3,7 +3,9 @@
 
 Ejemplos:
   python names_as_figures.py Saavi                      # corazón: lo abre en OpenSCAD y luego pregunta si exporta
-  python names_as_figures.py "Saavi:star, Mateo:letter"
+  python names_as_figures.py "Saavi:capybara, Mateo:letter"
+  python names_as_figures.py --list-figures
+  python names_as_figures.py "Saavi, Mateo, Ana" --random-figures --one-plate      # todos en una placa
   python names_as_figures.py Saavi --chain 40           # cadena de unos 40 mm ya unida
   python names_as_figures.py Saavi --bambu              # sin preguntar: directo al .3mf de Bambu Studio
   python names_as_figures.py Saavi --colors white red   # base y letras de distinto color (AMS)
@@ -14,7 +16,7 @@ Desde otro script de Python:
   import names_as_figures
   code = names_as_figures.main(["Saavi", "--bambu", "--out", "salida"])   # 0 = todo bien
 """
-import argparse, json, os, re, shutil, subprocess, sys, unicodedata
+import argparse, json, os, random, re, shutil, subprocess, sys, unicodedata
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -24,7 +26,9 @@ sys.path.insert(0, str(ROOT.parent / "names-and-icons"))
 import names_and_icons as nai      # de ahí salen OpenSCAD, los perfiles y el .3mf de Bambu Studio
 
 TEMPLATE = ROOT / "names_as_figures.scad"
-FIGURES = ["heart", "star", "letter"]
+LIBRARY = ROOT / "figures"         # un .scad por figura; los que empiezan con _ no son figuras
+BUILTIN = ["heart", "star", "letter"]
+FIGURES = BUILTIN + sorted(p.stem for p in LIBRARY.glob("*.scad") if not p.name.startswith("_"))
 FONT = "URW Bookman:style=Demi"
 SINK = 0.5                         # igual que sink en el .scad
 PX = 10                            # pixeles por mm al medir la palabra
@@ -203,10 +207,13 @@ def scad_value(v):
 def write_scad(path, values, font_file):
     rel = lambda p: Path(os.path.relpath(p, path.parent)).as_posix()
     try:
-        template = rel(TEMPLATE)
+        folder = rel(ROOT)
     except ValueError:             # Windows: otra unidad de disco
-        template = TEMPLATE.as_posix()
-    lines = [f"include <{template}>"]
+        folder = ROOT.as_posix()
+    lines = [f"include <{folder}/{TEMPLATE.name}>"]
+    if values["figure"] not in BUILTIN:
+        lines += [f"use <{folder}/figures/{values['figure']}.scad>",
+                  "module library_figure() figure();", "function library_ring() = ring_at();"]
     if font_file:
         lines.append(f"use <{Path(font_file).as_posix()}>")
     lines += ["", "// Cambia estos valores, guarda y vuelve a correr names_as_figures.py con este archivo"]
@@ -225,7 +232,9 @@ def read_scad(path):
     missing = {"word", "figure", "font", "width", "letter_height", "base_height", "keychain"} - set(values)
     if missing:
         raise RuntimeError(f"{path.name} was not made by this script (missing {', '.join(sorted(missing))})")
-    font = re.search(r"^use <(.+)>", text, re.M)
+    if values["figure"] not in FIGURES:
+        raise RuntimeError(f"{path.name}: unknown figure '{values['figure']}'.{nai.hint(values['figure'], FIGURES)}")
+    font = re.search(r"^use <(.+\.(?:ttf|otf))>", text, re.M | re.I)
     return values, font and font.group(1)
 
 
@@ -235,7 +244,7 @@ def prepare(path, values, font_file):
     write_scad(path, values, font_file)
     measured, (overhang, island) = measure(path, values["width"], values["letter_height"])
     values.update(measured)
-    if values["figure"] == "heart":        # el corazón ya trae su lugar para la argolla
+    if values["figure"] not in ("star", "letter"):     # las demás ya traen su lugar para la argolla
         values["anchor"] = []
     write_scad(path, values, font_file)
     supports = overhang > MAX_OVERHANG or island > MAX_ISLAND
@@ -251,7 +260,8 @@ def prepare(path, values, font_file):
 
 
 # ---------- Bambu Studio ----------
-def export_bambu(path, values, supports, args):
+def build(path, values, args):
+    """STL de la base y de las letras. Devuelve (nombre, mallas)."""
     folder, slug = path.parent, path.stem
     stl = {p: folder / f"{p}.stl" for p in ("base", "letters")}
     for part, file in stl.items():
@@ -261,17 +271,35 @@ def export_bambu(path, values, supports, args):
     parts = nai.count_parts(meshes[0])
     if parts != 1 + links:
         print(f"    warning: the base came out in {parts} parts instead of {1 + links}, check it in OpenSCAD")
-    colors = [c[1] for c in args.colors]
     lo, hi = nai.bounds(meshes)
-    bed = 180 if args.a1_mini else 256
-    if max(hi[0] - lo[0], hi[1] - lo[1]) > bed - 10:
+    if max(hi[0] - lo[0], hi[1] - lo[1]) > bed_size(args) - 10:
         raise RuntimeError("too big for the plate, use a smaller --size or --chain")
+    return slug, meshes
+
+
+def write_project(project, items, supports, args):
+    """items: lista de (nombre, mallas, centro en la cama)."""
     on = supports if args.supports == "auto" else args.supports == "on"
     args.settings = {"enable_support": "1" if on else "0"}
-    project = folder / f"{slug}.3mf"
-    nai.write_3mf(project, [(slug, meshes, (bed / 2, bed / 2))], colors, args)
-    print(f"    Bambu Studio project ({hi[0] - lo[0]:.0f} x {hi[1] - lo[1]:.0f} x {hi[2] - lo[2]:.1f} mm, "
+    nai.write_3mf(project, items, [c[1] for c in args.colors], args)
+    print(f"    Bambu Studio project ({len(items)} keychain{'s' * (len(items) > 1)}, "
           f"supports {'on' if on else 'off'}, {' + '.join(c[0] for c in args.colors)}):\n    {project}")
+
+
+def bed_size(args):
+    return 180 if args.a1_mini else 256
+
+
+def one_plate(folder, items, supports, args):
+    """Todos juntos en las menos placas posibles: un .3mf por placa."""
+    sizes = []
+    for _, meshes in items:
+        lo, hi = nai.bounds(meshes)
+        sizes.append((hi[0] - lo[0], hi[1] - lo[1]))
+    plates = nai.pack(sizes, bed_size(args), len(args.colors) > 1)
+    for n, plate in enumerate(plates, 1):
+        write_project(folder / f"plate_{n}.3mf", [(*items[i], (x, y)) for i, x, y in plate],
+                      any(supports[i] for i, _, _ in plate), args)
 
 
 def ask(question):
@@ -284,8 +312,13 @@ def ask(question):
 def main(argv=None):
     """argv: argumentos como en la terminal (None = sys.argv). Devuelve 0 si todo salió bien."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("words", help='"Word:figure, Word:figure", or a .scad made by this script')
-    ap.add_argument("--figure", choices=FIGURES, default="heart", help="for words without ':figure' (default heart)")
+    ap.add_argument("words", nargs="?", default="", help='"Word:figure, Word:figure", or a .scad made by this script')
+    ap.add_argument("--figure", choices=FIGURES, default="heart", metavar="FIGURE",
+                    help="for words without ':figure' (default heart)")
+    ap.add_argument("--random-figures", action="store_true", help="a surprise figure for each word without ':figure'")
+    ap.add_argument("--list-figures", action="store_true")
+    ap.add_argument("--one-plate", action="store_true",
+                    help="all the words together in one Bambu Studio project (does not open OpenSCAD)")
     ap.add_argument("--font", default=FONT, help=f"font name or .ttf/.otf file (default {FONT})")
     ap.add_argument("--weight", type=float, default=3, help="extra letter thickness, %% of letter size (default 3)")
     ap.add_argument("--spacing", type=float, default=1, help="space between letters, 1 = normal")
@@ -305,6 +338,10 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(line_buffering=True)      # que los avisos salgan antes de abrir OpenSCAD
+
+    if args.list_figures:
+        print("\n".join(FIGURES))
+        return 0
 
     errors = []
     args.colors = nai.parse_colors(args.colors, "--colors", errors)
@@ -352,10 +389,12 @@ def main(argv=None):
             errors.append(f"not a keychain .scad made by this script: {path}")
     else:
         out = (args.out or Path.cwd() / "output").resolve()
+        surprise = nai.bag([f for f in FIGURES if f != "letter"], random.Random())
+        used = set()
         chain_links = max(2, round((args.chain - LINK_EXTRA) / LINK_PITCH)) if args.chain else 6
         for item in filter(None, (i.strip() for i in args.words.split(","))):
             word, _, figure = (s.strip() for s in item.partition(":"))
-            figure = figure.lower() or args.figure
+            figure = figure.lower() or (next(surprise) if args.random_figures else args.figure)
             if not word:
                 errors.append(f"'{item}': the word is missing")
             elif figure not in FIGURES:
@@ -364,6 +403,10 @@ def main(argv=None):
                 word = unicodedata.normalize("NFC", word if args.keep_case else word.upper())
                 ascii_name = unicodedata.normalize("NFKD", word).encode("ascii", "ignore").decode()
                 slug = (re.sub(r"[^A-Za-z0-9]+", "_", ascii_name).strip("_") or "word") + "_" + figure
+                base, n = slug, 2
+                while slug in used:            # la misma palabra y figura dos veces
+                    slug, n = f"{base}_{n}", n + 1
+                used.add(slug)
                 jobs.append((out / slug / f"{slug}.scad", {
                     "word": word, "figure": figure, "font": font, "weight": args.weight, "spacing": args.spacing,
                     "width": args.size, "letter_height": args.letter_height, "base_height": args.base_height,
@@ -379,24 +422,31 @@ def main(argv=None):
     if args.chain and not edited:
         print(f"Chain: {chain_links} links, about {chain_links * LINK_PITCH + LINK_EXTRA:.0f} mm")
 
-    failed = 0
+    failed, plate = 0, []
     for path, values, file in jobs:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             values, supports = prepare(path, values, file)
             if args.no_view:
                 continue
-            if not args.bambu:
+            if not args.bambu and not args.one_plate:
                 print("    Opening OpenSCAD (F6 = full render). Close it to continue.")
                 subprocess.run([nai.find_openscad(), str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if not ask("    Export the Bambu Studio project now? [Y/n] "):
                     print(f'    Later: python names_as_figures.py "{path}" --bambu')
                     continue
                 values, supports = prepare(path, *read_scad(path))      # por si lo editaste y guardaste
-            export_bambu(path, values, supports, args)
+            slug, meshes = build(path, values, args)
+            if args.one_plate:
+                plate.append(((slug, meshes), supports))
+            else:
+                bed = bed_size(args)
+                write_project(path.with_suffix(".3mf"), [(slug, meshes, (bed / 2, bed / 2))], supports, args)
         except RuntimeError as e:
             print(f"  x {path.stem}: {e}", file=sys.stderr)
             failed += 1
+    if plate:
+        one_plate(jobs[0][0].parent.parent, [p[0] for p in plate], [p[1] for p in plate], args)
     return 1 if failed else 0
 
 
