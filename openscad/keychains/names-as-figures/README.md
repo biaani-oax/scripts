@@ -23,6 +23,7 @@ Setup is the same as the rest of the repo: `pip install -r requirements.txt` and
 | Many keychains in one print | `"Saavi:paw, Mateo:ghost" --one-plate` |
 | The chain already attached | `--chain 40` (mm, rounded to whole links) |
 | No ring | `--no-ring` |
+| The word on another side | `--read-from bottom` (`top`, `left`, `right`). By default it goes along the widest part |
 | A bigger one, for long names | `--size 60` |
 | Base and letters in different colors | `--colors white red` |
 | Another font | `--font "DejaVu Serif:style=Bold"` or `--font my_font.ttf` |

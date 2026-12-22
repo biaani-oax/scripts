@@ -1,16 +1,15 @@
-// Nopalito en maceta
+// Cactus redondito en maceta
 include <_shapes.scad>
 module drawing() {
-    soft(1, 1) {
-        limb([[0, -8], [0, 14]], 16);
-        limb([[0, -1], [14.5, -0.5], [18, 3], [18, 10]], [9, 9, 9.5, 9.5]);
-        limb([[0, 3], [-14.5, 3.5], [-18, 7], [-18, 15]], [9, 9, 9.5, 9.5]);
-        for (a = [20, 90, 160]) dot([5.5 * cos(a), 23 + 4 * sin(a)], 7.5);   // flor
-        dot([0, 22], 7);
-        translate([-14, -12]) square([28, 6]);                            // maceta
-        polygon([[-12, -11], [12, -11], [9.5, -23], [-9.5, -23]]);
+    soft(1, 1.2) {
+        oval([0, 7], 30, 28);
+        both() limb([[12, 3], [18.5, 5], [19.5, 12]], [9, 9, 9]);         // brazos
+        for (a = [20, 90, 160]) dot([5 * cos(a), 23 + 3.5 * sin(a)], 7.5);   // flor
+        dot([0, 21.5], 8);
+        translate([-22, -9]) square([44, 8]);                             // maceta
+        polygon([[-20, -8], [20, -8], [17, -20], [-17, -20]]);
     }
 }
-module figure() scale(0.9997) translate([0.00, -3.87]) drawing();   // 46 mm de ancho, centrada
-function ring_at() = [0.0, 25.6, 90];   // argolla: x, y, hacia dónde sale
+module figure() scale(0.9155) translate([-0.00, -5.12]) drawing();   // lado largo de 46 mm, centrada
+function ring_at() = [0.0, 21.4, 90];   // argolla: x, y, hacia donde sale
 figure();

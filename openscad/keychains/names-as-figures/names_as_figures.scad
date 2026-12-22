@@ -22,15 +22,16 @@ ring_hole = 4.5;                   // [3:0.5:8]
 chain_links = 6;                   // [2:1:20]
 
 /* [Hidden] */
-show = "all";       // all, base, letters | 2D para medir: profile, outline
+show = "all";       // all, base, letters | 2D para medir: profile, drawn
 shift = [-width / 2, -0.5];   // lugar y alto exactos de la palabra (los calcula el .py)
 stretch = 1;
 posts = [];         // [x, z abajo, z arriba, ancho] sostienen puntos y acentos (los calcula el .py)
 anchor = [];        // punto de la orilla donde va la argolla (la figura "letter" lo necesita)
+turn = 0;           // giro de la figura para que la palabra corra por la parte más ancha (lo calcula el .py)
+fit = [width / 46, 0, 0];   // escala y centro de la figura ya girada (los calcula el .py)
 $fn = 64;
 
 sink = 0.5;         // las letras entran esto en la base: así las redondas (S, O) pegan bien
-k = width / 46;     // las figuras están dibujadas a 46 mm de ancho
 
 // ---------- Figuras 2D ----------
 function bezier(p, n = 24) = [for (i = [0:n - 1]) let (t = i / n, u = 1 - t)
@@ -55,7 +56,9 @@ module star() {
 module letter()     // la primera letra de la palabra
     resize([46, 46]) offset(0.4) text(word[0], size = 10, font = font, halign = "center", valign = "center");
 
-module outline() scale(k) {
+module outline() translate([fit[1], fit[2]]) rotate(turn) scale(fit[0]) drawn();
+
+module drawn() {
     if (figure == "star") star();
     else if (figure == "letter") letter();
     else if (figure == "heart") heart();
@@ -66,13 +69,14 @@ module outline() scale(k) {
 module library_figure() heart();
 function library_ring() = [16.2, 19, 70];
 
-// dónde sale la argolla: [x, y, ángulo hacia afuera]
-function exit_point() =
+// dónde sale la argolla: [x, y, ángulo hacia afuera], primero en el dibujo y luego ya girada
+function drawn_exit() =
     len(anchor) == 2 ? [anchor[0], anchor[1], 90] :
-    figure == "heart" ? [16.2 * k, 19 * k, 70] :
-    figure == "star" ? [0, 23 * k, 90] :
-    figure == "letter" ? [0, 22 * k, 90] :
-    let (r = library_ring()) [r[0] * k, r[1] * k, r[2]];
+    figure == "heart" ? [16.2, 19, 70] :
+    figure == "star" ? [0, 23, 90] :
+    figure == "letter" ? [0, 22, 90] : library_ring();
+function exit_point() = let (e = drawn_exit() , x = e[0] * fit[0], y = e[1] * fit[0])
+    [x * cos(turn) - y * sin(turn) + fit[1], x * sin(turn) + y * cos(turn) + fit[2], e[2] + turn];
 
 // ---------- Palabra vista de frente (x, z), z = 0 es la cara de arriba de la base ----------
 module profile() {
@@ -133,7 +137,7 @@ module base() {
 }
 
 if (show == "profile") profile();
-else if (show == "outline") outline();
+else if (show == "drawn") drawn();
 else {
     if (show != "letters") color("white") render(convexity = 10) base();
     if (show != "base") color("crimson") render(convexity = 10) letters();   // render: la vista rápida (F5) sale limpia

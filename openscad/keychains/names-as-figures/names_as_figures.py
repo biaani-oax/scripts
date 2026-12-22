@@ -32,6 +32,7 @@ FIGURES = BUILTIN + sorted(p.stem for p in LIBRARY.glob("*.scad") if not p.name.
 FONT = "URW Bookman:style=Demi"
 SINK = 0.5                         # igual que sink en el .scad
 PX = 10                            # pixeles por mm al medir la palabra
+SIZE, LONG_SIZE = 46, 70          # mm de largo de la palabra; el segundo para figuras alargadas
 LINK_PITCH, LINK_EXTRA = 8, 5.6    # mm: igual que pitch y (link_l + 0.6 - pitch) en el .scad
 MAX_OVERHANG = 2.0                 # mm en el aire que aguanta sin soportes (un puente de 4 mm cuenta como 2)
 MAX_ISLAND = 1.0                   # mm2 que pueden empezar sin nada debajo
@@ -163,7 +164,54 @@ def overhangs(rows, outline, x0):
     return farthest, island
 
 
-def measure(scad, width, height):
+def spin(loops, turn):
+    c, s = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[turn]
+    return [[(x * c - y * s, x * s + y * c) for x, y in l] for l in loops]
+
+
+def box_of(loops):
+    xs, ys = [p[0] for l in loops for p in l], [p[1] for l in loops for p in l]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def recess(loops):
+    """Qué tan atrás quedan las letras, en promedio: 0 = frente recto, como fracción del ancho."""
+    x0, y0, x1, y1 = box_of(loops)
+    n, front = 90, []
+    for i in range(n):
+        x = x0 + (x1 - x0) * (i + 0.5) / n
+        ys = [a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+              for l in loops for a, b in zip(l, l[1:] + l[:1]) if (a[0] <= x) != (b[0] <= x)]
+        front.append(min(ys, default=y1) - y0)
+    return sum(front) / n / (x1 - x0)
+
+
+def best_turn(drawn, side):
+    """Giro para que la palabra corra por el lado largo y del lado donde la figura es más ancha y pareja."""
+    x0, y0, x1, y1 = box_of(drawn)
+    w, h = x1 - x0, y1 - y0
+    if side != "auto":
+        return {"bottom": 0, "right": 270, "top": 180, "left": 90}[side]
+    turns = [0, 180] if w > 1.15 * h else [90, 270] if h > 1.15 * w else [0, 180, 90, 270]
+    return min(turns, key=lambda t: (round(recess(spin(drawn, t)), 2), turns.index(t)))
+
+
+def place(scad, values, side):
+    """Lee la figura dibujada y calcula turn, fit, anchor y el ancho. Devuelve también el contorno ya girado."""
+    drawn = polygons(scad, "drawn")
+    # el corazón se queda como el original, con la punta al frente
+    turn = 0 if side == "auto" and values["figure"] == "heart" else best_turn(drawn, side)
+    turned = spin(drawn, turn)
+    x0, y0, x1, y1 = box_of(turned)
+    width = values["width"] or (LONG_SIZE if x1 - x0 > 2.2 * (y1 - y0) else SIZE)
+    k = width / (x1 - x0)
+    dx, dy = -(x0 + x1) / 2 * k, -(y0 + y1) / 2 * k
+    outline = [[(x * k + dx, y * k + dy) for x, y in l] for l in turned]
+    anchor = top_anchor(drawn) if values["figure"] in ("star", "letter") else []
+    return {"width": width, "turn": turn, "fit": [round(k, 5), round(dx, 3), round(dy, 3)], "anchor": anchor}, outline
+
+
+def measure(scad, width, height, outline):
     """Calcula shift y posts para el .scad y revisa si hacen falta soportes."""
     loops = polygons(scad, "profile", "posts=[]", "shift=[0,0]", "stretch=1")
     xs, zs = [p[0] for l in loops for p in l], [p[1] for l in loops for p in l]
@@ -185,8 +233,7 @@ def measure(scad, width, height):
     solid = raster(loops, box)
     for l in loops_posts:
         solid = ImageChops.logical_or(solid, raster([l], box))
-    outline = polygons(scad, "outline")
-    found = {"shift": shift, "stretch": stretch, "posts": posts, "anchor": top_anchor(outline)}
+    found = {"shift": shift, "stretch": stretch, "posts": posts}
     return found, overhangs(rows_of(solid), outline, box[0])
 
 
@@ -238,14 +285,16 @@ def read_scad(path):
     return values, font and font.group(1)
 
 
-def prepare(path, values, font_file):
+def prepare(path, values, font_file, side="auto"):
     """Escribe el .scad, mide la palabra y lo vuelve a escribir ya corregido. Devuelve si pide soportes."""
     values = {**values, "shift": [0, 0], "stretch": 1, "posts": [], "anchor": []}
+    values.pop("turn", None), values.pop("fit", None)
+    write_scad(path, {**values, "width": values["width"] or SIZE}, font_file)
+    placed, outline = place(path, values, side)
+    values.update(placed)
     write_scad(path, values, font_file)
-    measured, (overhang, island) = measure(path, values["width"], values["letter_height"])
+    measured, (overhang, island) = measure(path, values["width"], values["letter_height"], outline)
     values.update(measured)
-    if values["figure"] not in ("star", "letter"):     # las demás ya traen su lugar para la argolla
-        values["anchor"] = []
     write_scad(path, values, font_file)
     supports = overhang > MAX_OVERHANG or island > MAX_ISLAND
     print(f"OK  {values['word']}  [{values['figure']}]  {values['font']}")
@@ -323,7 +372,9 @@ def main(argv=None):
     ap.add_argument("--weight", type=float, default=3, help="extra letter thickness, %% of letter size (default 3)")
     ap.add_argument("--spacing", type=float, default=1, help="space between letters, 1 = normal")
     ap.add_argument("--keep-case", action="store_true", help="do not turn the word into capitals")
-    ap.add_argument("--size", type=float, default=46, metavar="MM", help="figure width (default 46)")
+    ap.add_argument("--size", type=float, metavar="MM", help="length of the word side (default 46, or 70 for long figures)")
+    ap.add_argument("--read-from", choices=["auto", "bottom", "top", "left", "right"], default="auto",
+                    help="side of the figure where the word is read (default: the widest)")
     ap.add_argument("--letter-height", type=float, default=11.6, metavar="MM", help="default 11.6")
     ap.add_argument("--base-height", type=float, default=2, metavar="MM", help="default 2")
     ap.add_argument("--chain", type=float, metavar="MM", help="attached print-in-place chain of about this length")
@@ -348,7 +399,7 @@ def main(argv=None):
     if not errors and len(args.colors) not in (1, 2):
         errors.append("--colors needs 1 color, or 2 (base and letters)")
     for flag in ("size", "letter_height", "base_height", "ring_hole", "spacing"):
-        if not getattr(args, flag) > 0:
+        if getattr(args, flag) is not None and not getattr(args, flag) > 0:
             errors.append(f"--{flag.replace('_', '-')} must be greater than 0")
     if args.chain is not None and args.no_ring:
         errors.append("use --chain or --no-ring, not both")
@@ -426,7 +477,7 @@ def main(argv=None):
     for path, values, file in jobs:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            values, supports = prepare(path, values, file)
+            values, supports = prepare(path, values, file, args.read_from)
             if args.no_view:
                 continue
             if not args.bambu and not args.one_plate:
@@ -435,7 +486,7 @@ def main(argv=None):
                 if not ask("    Export the Bambu Studio project now? [Y/n] "):
                     print(f'    Later: python names_as_figures.py "{path}" --bambu')
                     continue
-                values, supports = prepare(path, *read_scad(path))      # por si lo editaste y guardaste
+                values, supports = prepare(path, *read_scad(path), args.read_from)      # por si lo editaste y guardaste
             slug, meshes = build(path, values, args)
             if args.one_plate:
                 plate.append(((slug, meshes), supports))
