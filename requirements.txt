@@ -9,5 +9,6 @@
 
 # inkscape/navidad/esferas (encaje_nombres.py, encaje_tableros.py)
 # maker/mercaderia (producto encaje; los demás productos no necesitan nada)
+# openscad/keychains/names-as-figures (solo Pillow)
 numpy>=1.24
 Pillow>=10.0

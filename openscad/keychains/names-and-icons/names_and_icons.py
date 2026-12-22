@@ -156,6 +156,7 @@ def project_settings(args, colors):
     project["enable_prime_tower"] = "1" if n > 1 else "0"
     project["wipe_tower_x"] = ["8"]
     project["wipe_tower_y"] = [str(bed_size(args) - 45)]
+    project.update(getattr(args, "settings", None) or {})      # ajustes extra de otros scripts (soportes...)
     return project
 
 
