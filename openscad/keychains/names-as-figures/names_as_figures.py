@@ -17,9 +17,11 @@ Desde otro script de Python:
   code = names_as_figures.main(["Saavi", "--bambu", "--out", "salida"])   # 0 = todo bien
 """
 import argparse, json, os, random, re, shutil, subprocess, sys, unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / "names-and-icons"))
@@ -34,8 +36,14 @@ SINK = 0.5                         # igual que sink en el .scad
 PX = 10                            # pixeles por mm al medir la palabra
 SIZE, LONG_SIZE = 46, 70          # mm de largo de la palabra; el segundo para figuras alargadas
 LINK_PITCH, LINK_EXTRA = 8, 5.6    # mm: igual que pitch y (link_l + 0.6 - pitch) en el .scad
-MAX_OVERHANG = 2.0                 # mm en el aire que aguanta sin soportes (un puente de 4 mm cuenta como 2)
-MAX_ISLAND = 1.0                   # mm2 que pueden empezar sin nada debajo
+MAX_OVERHANG = 2.0                 # mm en el aire que aguanta sin soportes
+MAX_BRIDGE = 12.0                  # mm de puente recto entre dos apoyos
+MIN_SUPPORT = 5.0                  # mm3: menos que eso no vale la pena
+MIN_FOOT = 60.0                    # mm2 que debe tocar la cama para pararlo de frente
+VOX = 2.5                          # puntos por mm al medir los soportes
+CROP = 0.8                         # mm que se recortan para que tenga dónde pararse
+SKIN = 1.2                         # mm de la capa de arriba cuando son 3 colores
+
 
 
 # ---------- OpenSCAD ----------
@@ -51,7 +59,7 @@ def openscad(scad, out, *defines, options=()):
 
 def polygons(scad, show, *defines):
     """Contornos 2D (mm, y hacia arriba) de lo que dibuja el .scad con ese 'show'."""
-    svg = scad.with_name(f"_{show}.svg")
+    svg = scad.with_name(f"{scad.stem}_{show}.svg")
     try:
         openscad(scad, svg, f'show="{show}"', *defines)
         data = " ".join(re.findall(r'\sd="([^"]*)"', svg.read_text(encoding="utf-8"), re.S))
@@ -132,36 +140,76 @@ def floating_posts(rows):
     return posts
 
 
-def overhangs(rows, outline, x0):
-    """Revisa capa por capa la palabra recortada con la figura, como la va a imprimir la máquina.
-    Devuelve (mm del punto más lejano a su apoyo, mm2 que empiezan en el aire)."""
-    q = 5                          # pixeles por mm en esta revisión (1 pixel = 0.2 mm = 1 capa a 45 grados)
-    xs, ys = [p[0] for l in outline for p in l], [p[1] for l in outline for p in l]
-    size = (round((max(xs) - min(xs)) * q) + 3, round((max(ys) - min(ys)) * q) + 3)
-    shape = Image.new("1", size)
-    for loop in outline:
-        one = Image.new("1", size)
-        ImageDraw.Draw(one).polygon([((x - min(xs)) * q + 1, (max(ys) - y) * q + 1) for x, y in loop], fill=1)
-        shape = ImageChops.logical_xor(shape, one)
-    shape, empty = shape.convert("L"), Image.new("L", size)
-    grow = lambda img: img.filter(ImageFilter.MaxFilter(3))
-    below, farthest, island = shape, 0, 0
-    for z in range(PX // q // 2, len(rows), PX // q):
-        stripes = Image.new("L", size)
-        for a, b in rows[z]:
-            left, right = (a / PX + x0 - min(xs)) * q + 1, (b / PX + x0 - min(xs)) * q
-            if round(right) >= round(left):
-                ImageDraw.Draw(stripes).rectangle([round(left), 0, round(right), size[1]], fill=255)
-        layer = ImageChops.multiply(shape, stripes)
-        held, steps = ImageChops.multiply(layer, grow(below)), 0
-        while held != layer:
-            wider = ImageChops.multiply(layer, grow(held))
-            if wider == held:
-                island = max(island, (layer.histogram()[255] - held.histogram()[255]) / q ** 2)
+# ---------- Soportes ----------
+def pixels(img, step):
+    """Imagen -> matriz [x, y] de bool, y hacia arriba, con un punto cada step pixeles."""
+    a = np.array(img.convert("L"))[::-1] > 0
+    return a[step // 2::step, step // 2::step].T
+
+
+def grow(a):
+    b = a.copy()
+    b[1:] |= a[:-1]
+    b[:-1] |= a[1:]
+    c = b.copy()
+    c[:, 1:] |= b[:, :-1]
+    c[:, :-1] |= b[:, 1:]
+    return c
+
+
+def bridges(layer, held, bad, longest):
+    """De lo que está en el aire, lo que cuelga recto entre dos apoyos no muy separados."""
+    ok, far = np.zeros_like(bad), 10 ** 6
+    for axis in (0, 1):
+        l, h = np.moveaxis(layer, axis, 0), np.moveaxis(held, axis, 0)
+        gaps = []
+        for order in (range(len(l)), range(len(l) - 1, -1, -1)):
+            last, dist = np.full(l.shape[1], far), np.empty(l.shape, int)
+            for i in order:
+                last = np.where(h[i], 0, np.where(l[i], last + 1, far))
+                dist[i] = last
+            gaps.append(dist)
+        ok |= bad & np.moveaxis(gaps[0] + gaps[1] <= longest, 0, axis)
+    return ok
+
+
+def support_volume(solid, axis, flip):
+    """(mm3 de soporte, mm2 que tocan la cama) si se imprime con ese eje hacia arriba."""
+    a = np.moveaxis(solid, axis, 0)
+    a = a[::-1] if flip else a
+    volume = 0
+    for z in range(1, len(a)):
+        layer, start = a[z], a[z] & grow(a[z - 1])
+        held = start
+        for _ in range(round(MAX_OVERHANG * VOX)):
+            held = layer & grow(held)
+        bad = layer & ~held
+        if bad.any():
+            bad &= ~bridges(layer, start, bad, MAX_BRIDGE * VOX)
+        for below in range(z - 1, -1, -1):
+            bad = bad & ~a[below]
+            if not bad.any():
                 break
-            held, steps = wider, steps + 1
-        farthest, below = max(farthest, steps / q), layer
-    return farthest, island
+            volume += int(bad.sum())
+    return volume / VOX ** 3, a[0].sum() / VOX ** 2
+
+
+def positions(profile, outline, values):
+    """Soportes que pide cada posición: {'flat': (mm3, huella, giro), 'front': ..., 'end': ...}."""
+    x0, y0, x1, y1 = box_of(outline)
+    height = profile.size[1] / PX
+    step = round(PX / VOX)
+    shape = pixels(raster(outline, (x0, y0, x1, y1)), step)
+    word = pixels(profile, step)[round(PX / step):][:shape.shape[0]]      # la imagen trae 1 mm de orilla
+    word = np.pad(word, ((0, shape.shape[0] - len(word)), (0, 0)))
+    plate = np.repeat(shape[:, :, None], round(values["base_height"] * VOX), 2)
+    parts = [plate, shape[:, :, None] & word[:, None, :round(values["letter_height"] * VOX)]]
+    solid = np.concatenate(parts + [plate] * bool(values.get("cover")), 2)
+    cut = round(CROP * VOX)
+    return {"flat": (*support_volume(solid, 2, False), "flat"),
+            "front": (*support_volume(solid[:, cut:], 1, False), "front"),
+            "end": min((*support_volume(solid[cut:], 0, False), "right"),      # el lado que queda arriba
+                       (*support_volume(solid[:-cut], 0, True), "left"))}
 
 
 def spin(loops, turn):
@@ -212,7 +260,7 @@ def place(scad, values, side):
 
 
 def measure(scad, width, height, outline):
-    """Calcula shift y posts para el .scad y revisa si hacen falta soportes."""
+    """Calcula shift y posts para el .scad y devuelve también la palabra ya sostenida, como imagen."""
     loops = polygons(scad, "profile", "posts=[]", "shift=[0,0]", "stretch=1")
     xs, zs = [p[0] for l in loops for p in l], [p[1] for l in loops for p in l]
     # renglón donde se apoya la mayoría de las letras: la cola de una Q o una coma se corta en la base,
@@ -234,7 +282,21 @@ def measure(scad, width, height, outline):
     for l in loops_posts:
         solid = ImageChops.logical_or(solid, raster([l], box))
     found = {"shift": shift, "stretch": stretch, "posts": posts}
-    return found, overhangs(rows_of(solid), outline, box[0])
+    return found, solid
+
+
+def ring_for(position, up, outline, values):
+    """La argolla queda arriba al imprimir. Devuelve anchor [x, y, ángulo] en el dibujo sin girar, o None."""
+    turn, (k, dx, dy) = values["turn"], values["fit"]
+    if position == "front":
+        x, y = top_anchor(outline)
+        angle = 90
+    else:
+        spun = top_anchor(spin(outline, 90 if up == "right" else 270))
+        x, y = (spun[1], -spun[0]) if up == "right" else (-spun[1], spun[0])
+        angle = 0 if up == "right" else 180
+    [[(x, y)]] = spin([[((x - dx) / k, (y - dy) / k)]], (360 - turn) % 360)
+    return [round(x, 2), round(y, 2), (angle - turn) % 360]
 
 
 def top_anchor(outline):
@@ -244,6 +306,9 @@ def top_anchor(outline):
     a, b = rows_of(raster(outline, box))[-PX][-1]          # último trazo, 1 mm abajo de la orilla
     a, b = a / PX + box[0], b / PX + box[0]
     return [round((a + b) / 2 if b - a < 12 else b - 6, 2), round(box[3] - 1, 2)]
+
+
+POSITIONS = {"flat": "lying on its base", "front": "standing on the word side", "end": "standing on one end, letter by letter"}
 
 
 # ---------- El .scad de cada llavero ----------
@@ -285,52 +350,134 @@ def read_scad(path):
     return values, font and font.group(1)
 
 
-def prepare(path, values, font_file, side="auto"):
-    """Escribe el .scad, mide la palabra y lo vuelve a escribir ya corregido. Devuelve si pide soportes."""
-    values = {**values, "shift": [0, 0], "stretch": 1, "posts": [], "anchor": []}
+def prepare(path, values, font_file, args):
+    """Escribe el .scad ya medido. Devuelve (valores, plan de impresión)."""
+    values = {**values, "shift": [0, 0], "stretch": 1, "posts": [], "anchor": [], "crop": []}
     values.pop("turn", None), values.pop("fit", None)
     write_scad(path, {**values, "width": values["width"] or SIZE}, font_file)
-    placed, outline = place(path, values, side)
+    placed, outline = place(path, values, args.read_from)
     values.update(placed)
     write_scad(path, values, font_file)
-    measured, (overhang, island) = measure(path, values["width"], values["letter_height"], outline)
+    measured, word = measure(path, values["width"], values["letter_height"], outline)
     values.update(measured)
+    found = positions(word, outline, values)
+    position = args.position
+    if position == "auto":
+        if values.get("cover") and not args.letter_colors:
+            position = "front"
+        elif args.letter_colors:
+            position = "end"
+        elif values["keychain"] == "chain" or (len(args.colors) > 1 and not values.get("cover")):
+            position = "flat"          # la cadena se imprime en la cama; por colores solo hay un cambio por capa
+        else:
+            position = "front" if found["front"][0] < found["flat"][0] > MIN_SUPPORT \
+                and found["front"][1] >= MIN_FOOT else "flat"
+    volume, foot, up = found[position]
+    if position != "flat":
+        x0, y0, x1, y1 = box_of(outline)
+        values["crop"] = [round(v, 2) for v in (
+            x0 + CROP * (up == "right"), y0 + CROP * (up == "front"), x1 - CROP * (up == "left"), y1)]
+        if values["keychain"] == "ring" and not ring_ok(position, values, path):
+            values["anchor"] = ring_for(position, up, outline, values)
     write_scad(path, values, font_file)
-    supports = overhang > MAX_OVERHANG or island > MAX_ISLAND
     print(f"OK  {values['word']}  [{values['figure']}]  {values['font']}")
-    print(f"    farthest unsupported point {overhang:.1f} mm, starting in mid-air {island:.1f} mm2"
-          f" -> {'needs supports' if supports else 'prints without supports'}")
+    print("    supports (mm3): " + ", ".join(f"{p} {v[0]:.0f}" for p, v in found.items()) +
+          f" -> printing it {POSITIONS[position]}")
+    if foot < MIN_FOOT:
+        print(f"    warning: only {foot:.0f} mm2 touch the bed, a brim is added so it does not fall")
     if values["posts"]:
         print(f"    added {len(values['posts'])} small post(s) so dots/accents do not float")
     if values["width"] / max(1, len(values["word"])) < 6:
         print(f"    warning: {len(values['word'])} characters in {values['width']:g} mm are narrow, try a bigger --size")
     print(f"    {path}")
-    return values, supports
+    return values, {"position": position, "up": up, "supports": volume > MIN_SUPPORT, "brim": foot < MIN_FOOT}
+
+
+def ring_ok(position, values, path):
+    """True si la argolla dibujada ya sale hacia arriba al pararlo de frente."""
+    if position != "front" or values["figure"] in ("star", "letter"):
+        return False
+    angle = 70
+    if values["figure"] != "heart":
+        text = (LIBRARY / f"{values['figure']}.scad").read_text(encoding="utf-8")
+        angle = float(re.search(r"ring_at\(\)\s*=\s*\[[^,]+,[^,]+,\s*(-?[\d.]+)", text).group(1))
+    return 45 <= (angle + values["turn"]) % 360 <= 135
 
 
 # ---------- Bambu Studio ----------
-def build(path, values, args):
-    """STL de la base y de las letras. Devuelve (nombre, mallas)."""
-    folder, slug = path.parent, path.stem
-    stl = {p: folder / f"{p}.stl" for p in ("base", "letters")}
-    for part, file in stl.items():
-        openscad(path, file, f'show="{part}"')
-    meshes = [nai.read_stl(f) for f in stl.values()]
-    links = values.get("chain_links", 0) - 1 if values["keychain"] == "chain" else 0
-    parts = nai.count_parts(meshes[0])
-    if parts != 1 + links:
-        print(f"    warning: the base came out in {parts} parts instead of {1 + links}, check it in OpenSCAD")
+def letter_edges(path, values):
+    """x donde termina cada letra, para cambiar de color justo ahí."""
+    word, half = values["word"], values["width"] / 2
+
+    def span(i, text):
+        copy = path.with_name(f"_{i}.scad")
+        try:
+            write_scad(copy, {**values, "word": text}, None)
+            font = re.search(r"^use <.+\.(?:ttf|otf)>", path.read_text(encoding="utf-8"), re.M | re.I)
+            if font:
+                copy.write_text(font.group(0) + "\n" + copy.read_text(encoding="utf-8"), encoding="utf-8")
+            x0, _, x1, _ = box_of(polygons(copy, "raw"))
+            return x1 - x0
+        finally:
+            copy.unlink(missing_ok=True)
+
+    cuts = [i for i in range(1, len(word)) if word[i - 1] != " "]
+    jobs = [word] + [t for i in cuts for t in (word[:i].rstrip(), word[i:].lstrip())]
+    with ThreadPoolExecutor(4) as pool:
+        total, *spans = pool.map(span, range(len(jobs)), jobs)
+    edges = [round(-half + (a + total - b) / 2 / total * 2 * half, 2) for a, b in zip(spans[::2], spans[1::2])]
+    return [-500] + edges + [500]
+
+
+def build(path, values, plan, args):
+    """STL de cada pieza, ya volteada para imprimir. Devuelve (nombre, mallas, [(pieza, filamento)])."""
+    top = values["base_height"] + values["letter_height"]
+    if args.letter_colors:
+        edges = letter_edges(path, values)
+        letters = [c for c in values["word"] if c != " "]
+        pieces = [(f"{i + 1}_{c}", i % len(args.colors) + 1, "all", [edges[i], edges[i + 1], -1, 500])
+                  for i, c in enumerate(letters)]
+    else:
+        pieces = [("base", 1, "base", []), ("letters", 2, "letters", [])]
+        if len(args.colors) > 2:
+            pieces[1:] = [("letters", 2, "letters", [-500, 500, 0, top - SKIN]),
+                          ("top", 3, "letters", [-500, 500, top - SKIN, 500])]
+    for old in path.parent.glob("*.stl"):
+        old.unlink()                   # piezas de una corrida anterior
+    meshes = []
+    for name, _, show, clip in pieces:
+        file = path.parent / (re.sub(r"[^\w]", "_", name) + ".stl")
+        openscad(path, file, f'show="{show}"', f"clip={json.dumps(clip)}")
+        meshes.append(nai.read_stl(file))
+    if not args.letter_colors:
+        expected = 1 + bool(values.get("cover")) + (values["chain_links"] - 1 if values["keychain"] == "chain" else 0)
+        parts = nai.count_parts(meshes[0])
+        if parts != expected:
+            print(f"    warning: the base came out in {parts} parts instead of {expected}, check it in OpenSCAD")
+    move = {"flat": lambda x, y, z: (x, y, z), "front": lambda x, y, z: (x, -z, y),
+            "right": lambda x, y, z: (-z, y, x), "left": lambda x, y, z: (z, y, -x)}[plan["up"]]
+    meshes = [([move(*v) for v in verts], tris) for verts, tris in meshes]
     lo, hi = nai.bounds(meshes)
     if max(hi[0] - lo[0], hi[1] - lo[1]) > bed_size(args) - 10:
         raise RuntimeError("too big for the plate, use a smaller --size or --chain")
-    return slug, meshes
+    if len(args.colors) > 1:
+        if args.letter_colors:
+            print(f"    color changes: {len(pieces) - 1}, one per letter")
+        elif plan["position"] == "flat":
+            print(f"    color changes: {len(args.colors) - 1}")
+        else:
+            print("    warning: standing up, these colors change on almost every layer (slow, wastes filament)")
+    return path.stem, meshes, [(name, filament) for name, filament, _, _ in pieces]
 
 
-def write_project(project, items, supports, args):
-    """items: lista de (nombre, mallas, centro en la cama)."""
-    on = supports if args.supports == "auto" else args.supports == "on"
+def write_project(project, items, plans, args):
+    """items: lista de (nombre, mallas, piezas, centro en la cama)."""
+    on = any(p["supports"] for p in plans) if args.supports == "auto" else args.supports == "on"
     args.settings = {"enable_support": "1" if on else "0"}
-    nai.write_3mf(project, items, [c[1] for c in args.colors], args)
+    if any(p["brim"] for p in plans):
+        args.settings.update(brim_type="outer_only", brim_width="5")
+    args.parts = [i[2] for i in items]
+    nai.write_3mf(project, [(name, meshes, at) for name, meshes, _, at in items], [c[1] for c in args.colors], args)
     print(f"    Bambu Studio project ({len(items)} keychain{'s' * (len(items) > 1)}, "
           f"supports {'on' if on else 'off'}, {' + '.join(c[0] for c in args.colors)}):\n    {project}")
 
@@ -339,16 +486,22 @@ def bed_size(args):
     return 180 if args.a1_mini else 256
 
 
-def one_plate(folder, items, supports, args):
-    """Todos juntos en las menos placas posibles: un .3mf por placa."""
-    sizes = []
-    for _, meshes in items:
-        lo, hi = nai.bounds(meshes)
-        sizes.append((hi[0] - lo[0], hi[1] - lo[1]))
-    plates = nai.pack(sizes, bed_size(args), len(args.colors) > 1)
-    for n, plate in enumerate(plates, 1):
-        write_project(folder / f"plate_{n}.3mf", [(*items[i], (x, y)) for i, x, y in plate],
-                      any(supports[i] for i, _, _ in plate), args)
+def one_plate(folder, items, plans, args):
+    """Todos juntos en las menos placas posibles. Los que llevan soportes van en placas aparte."""
+    n = 0
+    for supports in (False, True):
+        group = [i for i, p in enumerate(plans) if p["supports"] == supports]
+        if not group:
+            continue
+        sizes = []
+        for i in group:
+            lo, hi = nai.bounds(items[i][1])
+            extra = 10 * plans[i]["brim"]
+            sizes.append((hi[0] - lo[0] + extra, hi[1] - lo[1] + extra))
+        for plate in nai.pack(sizes, bed_size(args), len(args.colors) > 1):
+            n += 1
+            write_project(folder / f"plate_{n}.3mf", [(*items[group[i]], (x, y)) for i, x, y in plate],
+                          [plans[group[i]] for i, _, _ in plate], args)
 
 
 def ask(question):
@@ -380,7 +533,12 @@ def main(argv=None):
     ap.add_argument("--chain", type=float, metavar="MM", help="attached print-in-place chain of about this length")
     ap.add_argument("--no-ring", action="store_true", help="no ring and no chain")
     ap.add_argument("--ring-hole", type=float, default=4.5, metavar="MM", help="default 4.5")
-    ap.add_argument("--colors", nargs="+", default=["red"], metavar="COLOR", help="one color, or BASE LETTERS (AMS)")
+    ap.add_argument("--colors", nargs="+", default=["red"], metavar="COLOR", help="one color, BASE LETTERS, or BASE LETTERS TOP")
+    ap.add_argument("--letter-colors", nargs="+", metavar="COLOR",
+                    help="a color for each letter (they repeat); prints standing on one end")
+    ap.add_argument("--cover", action="store_true", help="second plate, so the letters sit between two figures")
+    ap.add_argument("--position", choices=["auto", "flat", "front", "end"], default="auto",
+                    help="how it lies on the bed (default: the one with fewest supports)")
     ap.add_argument("--supports", choices=["auto", "on", "off"], default="auto")
     ap.add_argument("--a1-mini", action="store_true", help="A1 mini profile and 180 mm plate")
     ap.add_argument("--bambu", action="store_true", help="export the Bambu Studio project without opening OpenSCAD")
@@ -396,8 +554,20 @@ def main(argv=None):
 
     errors = []
     args.colors = nai.parse_colors(args.colors, "--colors", errors)
-    if not errors and len(args.colors) not in (1, 2):
-        errors.append("--colors needs 1 color, or 2 (base and letters)")
+    if not errors and len(args.colors) > 3:
+        errors.append("--colors needs 1 color, 2 (base and letters) or 3 (base, letters and top)")
+    if args.letter_colors:
+        args.colors = list(dict.fromkeys(nai.parse_colors(args.letter_colors, "--letter-colors", errors)))
+        if len(args.colors) > 4:
+            print("note: more than 4 colors need more than one AMS")
+        if args.position not in ("auto", "end"):
+            errors.append("--letter-colors only works with --position end")
+        if args.chain is not None:
+            errors.append("--letter-colors cannot have a chain, it prints standing up")
+    if args.chain is not None and args.position in ("front", "end"):
+        errors.append("the chain only prints with --position flat")
+    if args.cover and (args.position == "flat" or args.chain is not None):
+        errors.append("--cover needs --position front or end, and no chain")
     for flag in ("size", "letter_height", "base_height", "ring_hole", "spacing"):
         if getattr(args, flag) is not None and not getattr(args, flag) > 0:
             errors.append(f"--{flag.replace('_', '-')} must be greater than 0")
@@ -461,6 +631,7 @@ def main(argv=None):
                 jobs.append((out / slug / f"{slug}.scad", {
                     "word": word, "figure": figure, "font": font, "weight": args.weight, "spacing": args.spacing,
                     "width": args.size, "letter_height": args.letter_height, "base_height": args.base_height,
+                    "cover": args.cover,
                     "keychain": "none" if args.no_ring else "chain" if args.chain else "ring",
                     "ring_hole": args.ring_hole, "chain_links": chain_links}, font_file))
         if not jobs and not errors:
@@ -477,7 +648,7 @@ def main(argv=None):
     for path, values, file in jobs:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            values, supports = prepare(path, values, file, args.read_from)
+            values, plan = prepare(path, values, file, args)
             if args.no_view:
                 continue
             if not args.bambu and not args.one_plate:
@@ -486,13 +657,13 @@ def main(argv=None):
                 if not ask("    Export the Bambu Studio project now? [Y/n] "):
                     print(f'    Later: python names_as_figures.py "{path}" --bambu')
                     continue
-                values, supports = prepare(path, *read_scad(path), args.read_from)      # por si lo editaste y guardaste
-            slug, meshes = build(path, values, args)
+                values, plan = prepare(path, *read_scad(path), args)      # por si lo editaste y guardaste
+            item = build(path, values, plan, args)
             if args.one_plate:
-                plate.append(((slug, meshes), supports))
+                plate.append((item, plan))
             else:
                 bed = bed_size(args)
-                write_project(path.with_suffix(".3mf"), [(slug, meshes, (bed / 2, bed / 2))], supports, args)
+                write_project(path.with_suffix(".3mf"), [(*item, (bed / 2, bed / 2))], [plan], args)
         except RuntimeError as e:
             print(f"  x {path.stem}: {e}", file=sys.stderr)
             failed += 1

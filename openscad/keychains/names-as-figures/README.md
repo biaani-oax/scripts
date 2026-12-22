@@ -25,7 +25,11 @@ Setup is the same as the rest of the repo: `pip install -r requirements.txt` and
 | No ring | `--no-ring` |
 | The word on another side | `--read-from bottom` (`top`, `left`, `right`). By default it goes along the widest part |
 | A bigger one, for long names | `--size 60` |
-| Base and letters in different colors | `--colors white red` |
+| Base and letters in different colors | `--colors white red` (1 color change) |
+| Base, letters and a last layer on top | `--colors white red yellow` (2 color changes) |
+| Each letter in its own color | `--letter-colors red yellow blue` (1 change per letter) |
+| Letters between two figures | `--cover` |
+| Choose how it lies on the bed | `--position flat`, `front` or `end` |
 | Another font | `--font "DejaVu Serif:style=Bold"` or `--font my_font.ttf` |
 | Lowercase | `--keep-case` |
 | A1 mini | `--a1-mini` |
@@ -39,7 +43,12 @@ For accents and exact centering use the Python script, which measures the word.
 ## Good to know
 
 - **Font:** URW Bookman Demi. Of five fonts tried with 20 names it left the least material hanging in the air, and its J does not go below the line. On Windows/macOS see [fonts/README.md](fonts/README.md).
-- **Supports:** the script checks the keychain layer by layer and turns supports on in the project only when a letter would start in mid-air (`--supports on|off` to decide yourself).
+- **Position and supports:** the script measures the supports of each position and uses the one with fewest.
+  - `flat`: on its base. Supports, if any, end up inside the letters. The only one for chains and `--colors`.
+  - `front`: standing on the word side. The letters grow straight up, and supports, if any, are outside and easy to remove.
+  - `end`: standing on one end, one letter after another. Made for `--letter-colors`; needs more supports, fewer with `--cover`.
+  - Standing up, the figure loses 0.8 mm on the side that touches the bed, and the ring moves to the top if it was in the way.
+  - `--supports on|off` to decide yourself. With `--one-plate`, keychains that need supports go on their own plate.
 - **Accents and dots:** they get a small post underneath so they do not float.
 - **Chain:** drawn from scratch for this script, prints in place, first link fused to the figure.
 - Uses `../names-and-icons` for the Bambu Studio profiles, so keep both folders.

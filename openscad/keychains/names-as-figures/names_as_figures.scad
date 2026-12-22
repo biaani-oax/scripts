@@ -18,6 +18,8 @@ base_height = 2;                   // [1:0.2:5]
 
 /* [Keychain] */
 keychain = "ring";                 // [ring, chain, none]
+// second plate on top of the letters (print it standing, not flat)
+cover = false;
 ring_hole = 4.5;                   // [3:0.5:8]
 chain_links = 6;                   // [2:1:20]
 
@@ -29,6 +31,8 @@ posts = [];         // [x, z abajo, z arriba, ancho] sostienen puntos y acentos 
 anchor = [];        // punto de la orilla donde va la argolla (la figura "letter" lo necesita)
 turn = 0;           // giro de la figura para que la palabra corra por la parte más ancha (lo calcula el .py)
 fit = [width / 46, 0, 0];   // escala y centro de la figura ya girada (los calcula el .py)
+crop = [];          // [x0, y0, x1, y1] recorta la figura para que tenga dónde pararse al imprimir
+clip = [];          // [x0, x1, z0, z1] solo ese pedazo: para darle otro color
 $fn = 64;
 
 sink = 0.5;         // las letras entran esto en la base: así las redondas (S, O) pegan bien
@@ -56,7 +60,11 @@ module star() {
 module letter()     // la primera letra de la palabra
     resize([46, 46]) offset(0.4) text(word[0], size = 10, font = font, halign = "center", valign = "center");
 
-module outline() translate([fit[1], fit[2]]) rotate(turn) scale(fit[0]) drawn();
+module outline() intersection() {
+    translate([fit[1], fit[2]]) rotate(turn) scale(fit[0]) drawn();
+    if (len(crop) == 4) translate([crop[0], crop[1]]) square([crop[2] - crop[0], crop[3] - crop[1]]);
+    else square(20 * width, center = true);
+}
 
 module drawn() {
     if (figure == "star") star();
@@ -71,7 +79,7 @@ function library_ring() = [16.2, 19, 70];
 
 // dónde sale la argolla: [x, y, ángulo hacia afuera], primero en el dibujo y luego ya girada
 function drawn_exit() =
-    len(anchor) == 2 ? [anchor[0], anchor[1], 90] :
+    len(anchor) > 1 ? [anchor[0], anchor[1], len(anchor) > 2 ? anchor[2] : 90] :
     figure == "heart" ? [16.2, 19, 70] :
     figure == "star" ? [0, 23, 90] :
     figure == "letter" ? [0, 22, 90] : library_ring();
@@ -132,13 +140,21 @@ module chain() {
 
 module base() {
     linear_extrude(base_height) outline();
+    if (cover) translate([0, 0, base_height + letter_height - 0.4]) linear_extrude(base_height) outline();
     if (keychain == "ring") ring();
     if (keychain == "chain") chain();
 }
 
-if (show == "profile") profile();
+if (show == "raw") offset(weight / 10) text(word, size = 10, font = font, spacing = spacing);
+else if (show == "profile") profile();
 else if (show == "drawn") drawn();
-else {
+else if (len(clip) == 4) intersection() {
+    pieces();
+    translate([clip[0], -500, clip[2]]) cube([clip[1] - clip[0], 1000, clip[3] - clip[2]]);
+}
+else pieces();
+
+module pieces() {
     if (show != "letters") color("white") render(convexity = 10) base();
     if (show != "base") color("crimson") render(convexity = 10) letters();   // render: la vista rápida (F5) sale limpia
 }
