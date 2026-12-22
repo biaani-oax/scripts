@@ -383,6 +383,10 @@ def prepare(path, values, font_file, args):
     print(f"OK  {values['word']}  [{values['figure']}]  {values['font']}")
     print("    supports (mm3): " + ", ".join(f"{p} {v[0]:.0f}" for p, v in found.items()) +
           f" -> printing it {POSITIONS[position]}")
+    if args.position == "auto" and position == "flat" and values["keychain"] != "chain" and len(args.colors) == 1 \
+            and found["front"][0] < volume > MIN_SUPPORT and found["front"][1] < MIN_FOOT:
+        print(f"    standing on the word side needs fewer supports, but only {found['front'][1]:.0f} mm2 would touch "
+              "the bed and it could fall; try it with --position front (adds a brim)")
     if foot < MIN_FOOT:
         print(f"    warning: only {foot:.0f} mm2 touch the bed, a brim is added so it does not fall")
     if values["posts"]:

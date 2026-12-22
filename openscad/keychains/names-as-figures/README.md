@@ -45,7 +45,7 @@ For accents and exact centering use the Python script, which measures the word.
 - **Font:** URW Bookman Demi. Of five fonts tried with 20 names it left the least material hanging in the air, and its J does not go below the line. On Windows/macOS see [fonts/README.md](fonts/README.md).
 - **Position and supports:** the script measures the supports of each position and uses the one with fewest.
   - `flat`: on its base. Supports, if any, end up inside the letters. The only one for chains and `--colors`.
-  - `front`: standing on the word side. The letters grow straight up, and supports, if any, are outside and easy to remove.
+  - `front`: standing on the word side. The letters grow straight up, and supports, if any, are outside and easy to remove. Skipped when too little would touch the bed (a heart stands on its tip); `--position front` forces it and adds a brim.
   - `end`: standing on one end, one letter after another. Made for `--letter-colors`; needs more supports, fewer with `--cover`.
   - Standing up, the figure loses 0.8 mm on the side that touches the bed, and the ring moves to the top if it was in the way.
   - `--supports on|off` to decide yourself. With `--one-plate`, keychains that need supports go on their own plate.
