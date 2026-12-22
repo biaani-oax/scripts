@@ -75,7 +75,7 @@ module profile() {
 
 module letters() translate([0, 0, base_height]) intersection() {
     linear_extrude(letter_height + 1) outline();
-    rotate([90, 0, 0]) translate([0, 0, -5 * width]) linear_extrude(10 * width)
+    rotate([90, 0, 0]) translate([0, 0, -width]) linear_extrude(2 * width, convexity = 10)
         intersection() {
             profile();
             translate([-width, 0]) square([2 * width, letter_height + 1]);
@@ -127,6 +127,6 @@ module base() {
 if (show == "profile") profile();
 else if (show == "outline") outline();
 else {
-    if (show != "letters") color("white") base();
-    if (show != "base") color("crimson") letters();
+    if (show != "letters") color("white") render(convexity = 10) base();
+    if (show != "base") color("crimson") render(convexity = 10) letters();   // render: la vista rápida (F5) sale limpia
 }
