@@ -156,6 +156,7 @@ def project_settings(args, colors):
     project["enable_prime_tower"] = "1" if n > 1 else "0"
     project["wipe_tower_x"] = ["8"]
     project["wipe_tower_y"] = [str(bed_size(args) - 45)]
+    project.update(getattr(args, "settings", None) or {})      # ajustes extra de otros scripts (soportes...)
     return project
 
 
@@ -174,7 +175,8 @@ def bounds(meshes):
 
 
 def write_3mf(path, items, colors, args):
-    """items: lista de (nombre, mallas, (x, y) del centro en la cama)."""
+    """items: lista de (nombre, mallas, (x, y) del centro en la cama).
+    args.parts (opcional, para otros scripts): por cada item, lista de (nombre de la pieza, filamento)."""
     ns = ('xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
           'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
           'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" '
@@ -182,13 +184,16 @@ def write_3mf(path, items, colors, args):
     head = f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" {ns}>\n'
     uid = "81cb-4c03-9d28-80fed5dfa1dc"
     objects, resources, build, settings, instances = [], [], [], [], []
-    total = 3 * len(items)
+    given = getattr(args, "parts", None)
+    total, used = sum(len(m) for _, m, _ in items), 0
     for k, (name, meshes, (px, py)) in enumerate(items):
         lo, hi = bounds(meshes)
         mid = [(a + b) / 2 for a, b in zip(lo, hi)]
         comps, parts = [], []
-        for n, ((verts, tris), piece) in enumerate(zip(meshes, PIECES), 1):
-            i = 3 * k + n
+        names = given[k] if given else [(piece, n) for n, piece in enumerate(PIECES[:len(meshes)], 1)]
+        for (verts, tris), (piece, filament) in zip(meshes, names):
+            used += 1
+            i = used
             v = "".join(f'<vertex x="{x - mid[0]:.6f}" y="{y - mid[1]:.6f}" z="{z - mid[2]:.6f}"/>\n'
                         for x, y, z in verts)
             t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>\n' for a, b, c in tris)
@@ -196,7 +201,7 @@ def write_3mf(path, items, colors, args):
                            f"<mesh><vertices>\n{v}</vertices><triangles>\n{t}</triangles></mesh></object>\n")
             comps.append(f'<component p:path="/3D/Objects/object_1.model" objectid="{i}" '
                          f'p:UUID="{0x10000 + i:08x}-{uid}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>')
-            extruder = n if len(colors) > 1 else 1
+            extruder = filament if len(colors) > 1 else 1
             parts.append(f'<part id="{i}" subtype="normal_part"><metadata key="name" value="{piece}"/>'
                          f'<metadata key="extruder" value="{extruder}"/></part>')
         obj = total + 1 + k
