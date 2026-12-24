@@ -17,6 +17,7 @@ En macOS/Linux usa `python3` / `pip3` si `python` / `pip` no existen.
 | [openscad/keychains/names-and-icons](openscad/keychains/names-and-icons) | Llaveros con nombre y figura, `.3mf` listo para Bambu Studio | OpenSCAD: `python openscad/check_openscad.py` |
 | [openscad/keychains/names-as-figures](openscad/keychains/names-as-figures) | Llaveros donde la palabra vista desde arriba forma un corazón, estrella o letra, `.3mf` listo para Bambu Studio | OpenSCAD, Pillow y la carpeta `names-and-icons` |
 | [inkscape/navidad/esferas](inkscape/navidad/esferas) | Nombres en esferas navideñas para corte láser (unión y acomodo en tableros de MDF, SVG para Falcon Design Studio) | Inkscape 1.2+ y la fuente Hello Autumn: `python inkscape/check_inkscape.py` |
+| [laser/regalos/tarjeta-recuerdo](laser/regalos/tarjeta-recuerdo) | Tarjetas de regalo tamaño crédito para láser: retrato, datos graciosos, mensaje y QR; marco al azar que se repite con `--seed` | Las fuentes Caladea e Inter; ComfyUI solo con `--ia` |
 | [configfiles/rpi](configfiles/rpi) | `dietpi.txt` y plantilla de WiFi para una Raspberry Pi 3B con DietPi (Tailscale, Wake on LAN) | Nada, se copian a la SD |
 | [maker/mercaderia](maker/mercaderia) | Mercadería del maker space: de nombres o CSV a SVG para láser (caja con kerf, termos en rotativo, esferas) y STL/3MF (llaveros), más plantillas de sublimación | Inkscape, OpenSCAD: `python maker/mercaderia/pruebas.py` |
 

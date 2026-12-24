@@ -1,0 +1,32 @@
+{
+  "foto": "retrato.jpg",
+  "nombre": "Don Ejemplo",
+  "titulo": "Papá de tiempo completo",
+  "datos": [
+    [
+      "Le gusta",
+      "El café con pan de dulce"
+    ],
+    [
+      "Su frase favorita",
+      "«Ahorita lo arreglo»"
+    ],
+    [
+      "Su grosería favorita",
+      "«¡Ah, qué la canción!»"
+    ],
+    [
+      "La palabra que más dice",
+      "«Este...»"
+    ],
+    [
+      "Si lo ves, invítale",
+      "Unos tacos y plática"
+    ]
+  ],
+  "vigencia": "Vigencia: para siempre",
+  "mensaje": "Papá: gracias por enseñarme a andar en bici y a no rendirme. Te queremos mucho.",
+  "firma": "Tus hijos, Ana y Beto",
+  "url": "HTTPS://BIAANIOAX.COM/V/EJEMPLO",
+  "pie_qr": "Escanéame: hay un video"
+}

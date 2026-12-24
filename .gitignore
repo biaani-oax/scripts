@@ -20,6 +20,12 @@ __pycache__/
 openscad/entregable_*/
 openscad/prueba_*/
 
+# Fotos de personas
+laser/**/*.jpg
+laser/**/*.jpeg
+laser/**/*.png
+laser/**/*.webp
+
 # Cosas locales de esta PC
 openscad/llaveros.cmd
 openscad/nombres_en_icono/
